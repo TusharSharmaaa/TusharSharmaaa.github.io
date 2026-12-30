@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Draw your own fish and watch it swim | Tankling</title>
+<meta name="description" content="Draw a fish online, drop it in the water and watch it swim. Its shape decides how it moves. Free, nothing to install, no account.">
+<link rel="canonical" href="https://tusharsharmaaa.github.io/tankling/">
+<meta property="og:title" content="A fish wants to meet you">
+<meta property="og:description" content="Somebody drew it by hand. Open the link and watch it swim.">
+<meta property="og:image" content="https://tusharsharmaaa.github.io/tankling/preview.png">
+<meta property="og:url" content="https://tusharsharmaaa.github.io/tankling/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fff8ec">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:Bricolage;src:url(letters-ext.woff2) format("woff2");font-weight:200 800;font-display:swap;unicode-range:U+0100-02BA,U+1E00-1E9F,U+1EF2-1EFF,U+20A0-20C0}
+@font-face{font-family:Bricolage;src:url(letters.woff2) format("woff2");font-weight:200 800;font-display:swap}
+:root{--paper:#fff6e8;--sheet:#fffaf0;--ink:#123f52;--coral:#ff8e73}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:500 17px/1.45 Bricolage,system-ui,sans-serif}
+#stage{position:relative;height:100svh;min-height:480px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#pad{background:var(--sheet);touch-action:none}
+#top{position:absolute;inset:0 0 auto;padding:max(22px,env(safe-area-inset-top)) 20px 0;text-align:center;pointer-events:none}
+h1{margin:0;font-size:clamp(28px,7.4vw,46px);line-height:1.08;letter-spacing:-.02em;text-wrap:balance;overflow-wrap:anywhere}#line{margin:8px auto 0;max-width:34ch;text-wrap:balance}
+#bar{position:absolute;inset:auto 0 0;padding:0 16px calc(24px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+button,.go{font:inherit;font-weight:700;border:0;background:var(--coral);color:var(--ink);transition:transform .16s cubic-bezier(.2,.9,.3,1.3);border-radius:99px;min-height:56px;padding:0 26px;cursor:pointer;display:inline-flex;align-items:center;text-decoration:none}
+.soft{background:var(--paper)}
+button:active,.go:active{transform:scale(.95)}@media(prefers-reduced-motion:reduce){button,.go{transition:none}}
+button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#inks{display:flex;justify-content:center;gap:10px;margin-top:14px;pointer-events:auto}#inks button{width:44px;min-height:44px;padding:0}#inks [aria-pressed=true]{outline:3px solid var(--ink);outline-offset:3px}
+main{max-width:62ch;margin:0 auto;padding:44px 22px 60px}h2{font-size:22px;margin:1.6em 0 .3em}main p{margin:.4em 0}main a{color:inherit}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="tank" role="img" aria-label="A tank with water and the fish in it"></canvas><canvas id="pad" hidden aria-label="Drawing paper"></canvas>
+  <div id="top"><h1 id="head">Draw a fish. It swims.</h1><p id="line" aria-live="polite">Its shape decides how it moves.</p><div id="inks" hidden></div></div>
+  <div id="bar"><a class="go" id="in" hidden>Let it into my phone</a><button id="undo" class="soft" hidden>Undo</button><button id="go">Draw a fish</button></div>
+</div>
+<main>
+  <h2>Tankling, for Android</h2>
+  <p id="soon">Your phone becomes the tank. The water tilts with your hand and stands as high as your battery. Your fish can live on your home screen as a live wallpaper. Coming to Google Play.</p>
+  <h2>How a drawing swims</h2>
+  <p>Long fish glide. Round fish wobble. Spiky fish dart. You do not need to draw well: the strange ones are often the best ones.</p>
+  <h2>Where a fish from a link is kept</h2>
+  <p>In the link itself. The drawing is written after the # sign, and browsers do not send that part to the website. What you draw here stays in your browser. <a href="privacy/">Privacy policy</a></p>
+</main>
+<script type="module">
+import { solid, measure, gait, bendAt, makeWater, stepWater, clamp } from './swim.js';
+import { unpack, drawLine, drawAll, PLAIN } from './fish.js';
+const LIVE = false; // true once Tankling is on Google Play
+const PLAY = 'https://play.google.com/store/apps/details?id=com.bigfur.tankling&referrer=utm_source%3Dfish', HERE = 'https://tusharsharmaaa.github.io/tankling/';
+const $ = i => document.getElementById(i), T = $('tank').getContext('2d'), P = $('pad').getContext('2d');
+let W = 1, H = 1, D = 1, level = .78, tilt = 0, ink = 1, lines = [], now = null, prev = 0;
+const water = makeWater(), fish = [], bubbles = [];
+
+function fit() {
+  W = $('stage').clientWidth; H = $('stage').clientHeight; D = Math.min(2, devicePixelRatio || 1);
+  for (const c of [$('tank'), $('pad')]) { c.width = W * D; c.height = H * D; } T.scale(D, D); P.scale(D, D); redraw();
+}
+addEventListener('resize', fit);
+addEventListener('deviceorientation', e => { if (e.gamma != null) tilt = Math.tan(clamp(e.gamma, -45, 45) * Math.PI / 180) * W * .8; });
+$('stage').addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && now === null) tilt = (e.clientX / W - .5) * 160; });
+navigator.getBattery?.().then(b => { const f = () => level = Math.max(.66, b.level); // fish need room, also on an empty laptop
+    f(); b.addEventListener('levelchange', f); }).catch(() => {});
+
+// Lines in dp become a picture with a paper-white body, exactly as the app does it.
+function hatch(list, w, h, sheet) {
+  const c = document.createElement('canvas'), m = 12, s = 3, cw = Math.ceil((w + 2 * m) / s), ch = Math.ceil((h + 2 * m) / s);
+  c.width = cw; c.height = ch; let x = c.getContext('2d'); x.scale(1 / s, 1 / s); x.translate(m, m); list.forEach(l => l.pen !== 0 && drawLine(x, l, w + h));
+  const d = x.getImageData(0, 0, cw, ch).data, a = new Uint8Array(cw * ch); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 60 ? 1 : 0;
+  const body = solid(a, cw, ch), shape = measure(body, cw, ch); if (!shape) return null;
+  const in_ = (i, j) => i >= 0 && j >= 0 && i < cw && j < ch && body[j * cw + i];
+  const k = Math.min(3, 700 / Math.max(w + 2 * m, h + 2 * m)), o = document.createElement('canvas'); o.width = Math.ceil((w + 2 * m) * k); o.height = Math.ceil((h + 2 * m) * k);
+  x = o.getContext('2d'); x.scale(k, k); x.fillStyle = '#fffaf0'; for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) if (in_(i, j) && in_(i - 1, j) && in_(i + 1, j) && in_(i, j - 1) && in_(i, j + 1)) x.fillRect(i * s - .3, j * s - .3, s + .6, s + .6);
+  x.translate(m, m); drawAll(x, list, w + h, (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }));
+  const g = gait(shape), size = (64 + 92 * clamp(Math.max(w, h) / sheet, 0, 1)) * clamp(W / 360, 1, 1.7), z = size / Math.max(o.width, o.height);
+  fish.push({ c: o, g, len: o.width * z, tall: o.height * z, x: W / 2, y: -60, vy: 200, dir: 1, face: 1, t: Math.random() * 9, home: .2 + Math.random() * .5, burst: 0, wet: false });
+  if (fish.length > 12) fish.shift();
+  return g.kind;
+}
+
+function visit() {
+  const text = location.hash.slice(1); if (!text) return;
+  const f = unpack(text), kind = f && hatch(f.lines, f.w, f.h, f.sheet);
+  if (!kind) { $('head').textContent = 'This fish got lost on the way'; $('line').textContent = 'Ask for the link once more, or draw one yourself.'; $('in').hidden = true; return; }
+  $('head').textContent = f.name ? `Meet ${f.name}` : 'A fish came to see you'; $('line').textContent = `Drawn by hand, for you. This one is a ${kind}.`;
+  document.title = `${f.name || 'A fish'} | Tankling`;
+  const back = LIVE ? PLAY : HERE + '?soon#' + text, soon = !LIVE && location.search === '?soon'; // came back: the app is not on this phone
+  if (soon) $('line').textContent = 'Tankling is coming to Google Play. Until then, your fish swims here.';
+  if (!soon && /Android/i.test(navigator.userAgent)) { $('in').hidden = false; $('in').href = `intent://fish/${text}#Intent;scheme=tankling;package=com.bigfur.tankling;S.browser_fallback_url=${encodeURIComponent(back)};end`; $('go').className = 'soft'; $('go').textContent = 'Draw one back'; }
+}
+addEventListener('hashchange', visit);
+
+PLAIN.forEach((c, i) => { const b = document.createElement('button'); b.style.background = c; b.ariaLabel = ['Black', 'Coral', 'Yellow', 'Green', 'Violet'][i] + ' ink'; b.setAttribute('aria-pressed', i === ink);
+  b.onclick = () => { ink = i; [...$('inks').children].forEach((x, j) => x.setAttribute('aria-pressed', j === i)); }; $('inks').append(b); });
+function redraw() { P.clearRect(0, 0, W, H); lines.forEach(l => drawLine(P, l, W + H)); }
+let finger = null, wasIn = false;
+$('pad').onpointerdown = e => { if (finger !== null) return; finger = e.pointerId; $('pad').setPointerCapture(finger); now = { ink, p: [e.offsetX, e.offsetY] }; lines.push(now); redraw(); };
+$('pad').onpointermove = e => { if (e.pointerId !== finger || !now) return; for (const q of e.getCoalescedEvents?.() ?? [e]) if (Math.hypot(q.offsetX - now.p.at(-2), q.offsetY - now.p.at(-1)) >= 1) now.p.push(q.offsetX, q.offsetY); redraw(); };
+$('pad').onpointerup = $('pad').onpointercancel = e => { if (e.pointerId === finger) finger = now = null; };
+$('undo').onclick = () => { lines.pop(); redraw(); };
+let drawing = false;
+function mode(on) {
+  drawing = on; $('pad').hidden = $('inks').hidden = $('undo').hidden = !on; if (on) { wasIn = !$('in').hidden; $('in').hidden = true; lines = []; redraw(); } else $('in').hidden = !wasIn;
+  $('go').className = ''; $('go').textContent = on ? 'Drop it in' : 'Draw another'; if (on) { $('head').textContent = ''; $('line').textContent = 'It will swim this way →'; }
+}
+$('go').onclick = () => {
+  if (!drawing) return mode(true);
+  const xs = lines.flatMap(l => l.p.filter((_, i) => i % 2 === 0)), ys = lines.flatMap(l => l.p.filter((_, i) => i % 2)); mode(false);
+  if (!xs.length) { $('head').textContent = 'Draw a fish. It swims.'; $('line').textContent = 'The paper was still empty.'; return; }
+  window.DeviceOrientationEvent?.requestPermission?.().catch(() => {}); // iPhones let the water tilt only after a yes
+  const min = a => a.reduce((x, y) => Math.min(x, y)), max = a => a.reduce((x, y) => Math.max(x, y)), x0 = min(xs), y0 = min(ys);
+  const kind = hatch(lines.map(l => ({ ink: l.ink, p: l.p.map((v, i) => v - (i % 2 ? y0 : x0)) })), max(xs) - x0, max(ys) - y0, W);
+  $('head').textContent = `This one is a ${kind}`; $('line').textContent = 'Move the mouse or tilt your phone: the water follows.';
+};
+
+const surf = x => H * (1 - (.1 + .66 * level)) + water.y[clamp(Math.round(x / W * 63), 0, 63)];
+$('tank').onpointerdown = e => { for (const f of fish) { const d = Math.hypot(f.x - e.offsetX, f.y - e.offsetY); if (d < 140) { f.dir = f.x >= e.offsetX ? 1 : -1; f.burst = 1.4; } } };
+const shade = (y0, y1, ...c) => { const g = T.createLinearGradient(0, y0, 0, y1); c.forEach((x, i) => g.addColorStop(i / (c.length - 1), x)); return g; };
+function slices(x, pic, f) { const n = 26, cw = pic.width / n, sw = f.len / n;
+  for (let i = 0; i < n; i++) x.drawImage(pic, i * cw, 0, cw, pic.height, -f.len / 2 + i * sw, -f.tall / 2 + bendAt(1 - (i + .5) / n, f.t, f.g, f.len) * .55, sw + .6, f.tall); }
+const place = (x, f, dx, dy) => { x.translate(dx, dy); x.scale(f.face, 1); x.rotate(Math.sin(f.t * 1.7) * f.g.roll + (f.wet ? 0 : .45)); };
+const veil = document.createElement('canvas'), V = veil.getContext('2d');
+function drawFish(f, below) { // below: its soft shadow, which lifts the paper off the water. Painted whole first, so the slices do not show through
+  if (!below) { T.save(); place(T, f, f.x, f.y); slices(T, f.c, f); T.restore(); return; }
+  const r = Math.ceil(Math.hypot(f.len, f.tall) * .8); veil.width = veil.height = 2 * r * D; V.scale(D, D); place(V, f, r, r); slices(V, f.s ??= dark(f.c), f);
+  T.globalAlpha = .17; T.drawImage(veil, f.x - r + 4, f.y - r + 9, 2 * r, 2 * r); T.globalAlpha = 1;
+}
+function dark(c) { const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; const x = o.getContext('2d'); x.drawImage(c, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#0b3a52'; x.fillRect(0, 0, o.width, o.height); return o; }
+function frame(t) {
+  requestAnimationFrame(frame); if (drawing || document.hidden) { prev = t; return; }
+  const dt = Math.min(.05, (t - prev) / 1000 || .016); prev = t; stepWater(water, dt, tilt);
+  T.fillStyle = shade(0, H * .5, '#fff8ec', '#ffe4c9'); T.fillRect(0, 0, W, H);
+  const body = off => { T.beginPath(); T.moveTo(0, H); for (let i = 0; i < 64; i++) T.lineTo(i / 63 * W, surf(i / 63 * W) + off + Math.sin(t / 700 + i / 5) * 2); T.lineTo(W, H); T.fill(); };
+  T.fillStyle = '#eafbf7'; body(-7); T.fillStyle = shade(surf(W / 2), H, '#a4e8e2', '#55c1c9', '#2c90a8'); body(0);
+  for (let k = 0; k < 4; k++) { // light falls in
+    const x = W * (.1 + .27 * k) + Math.sin(t / 5900 + k * 1.7) * 16, y = surf(clamp(x, 0, W)), d = (H - y) * (.6 + .12 * (k % 2)), a = .2 + .08 * Math.sin(t / 3200 + k * 2.3);
+    T.fillStyle = shade(y, y + d, `rgba(255,255,255,${a})`, 'rgba(255,255,255,0)'); T.beginPath(); T.moveTo(x - 12, y); T.lineTo(x + 14, y); T.lineTo(x + d * .33 + 46, y + d); T.lineTo(x + d * .33 - 34, y + d); T.fill();
+  }
+  const hill = (c, up, sw, w, s) => { T.fillStyle = c; T.beginPath(); T.moveTo(0, H); for (let x = 0; x <= W + 12; x += 12) T.lineTo(x, H - up - (Math.sin(x * w + s) + .4 * Math.sin(x * w * 2.3 + s * 2)) * sw); T.lineTo(W + 12, H); T.fill(); };
+  hill('#3fa4b7', 84, 20, .011, 1); hill('#2f8da3', 54, 15, .017, 4);
+  T.fillStyle = '#fbe0b4'; T.beginPath(); T.moveTo(0, H); for (let i = 0; i <= 20; i++) T.lineTo(i / 20 * W, H - 22 - Math.sin(i * .9) * 5); T.lineTo(W, H); T.fill();
+  for (const f of fish) {
+    f.t += dt * f.g.beat * .5; const s = surf(f.x);
+    if (!f.wet) { f.vy += 900 * dt; f.y += f.vy * dt; if (f.y > s + 20) { f.wet = true; for (let i = 0; i < 64; i++) water.v[i] += 380 * Math.exp(-(((i / 63 * W - f.x) / 38) ** 2)); for (let i = 0; i < 14; i++) bubbles.push({ x: f.x + (Math.random() - .5) * 50, y: f.y, r: 2 + Math.random() * 5 }); } }
+    else {
+      f.vy *= 1 - 2.6 * dt; if (Math.random() < f.g.dart * dt * .5) f.burst = 1; f.burst *= 1 - 1.6 * dt; f.x += f.dir * f.g.speed * (1 + 2.2 * f.burst) * dt; f.face += (f.dir - f.face) * Math.min(1, 6 * dt); if (Math.abs(f.face) < .05) f.face = .05 * f.dir;
+      const e = f.len / 2 + 6; if (f.x > W - e) f.dir = -1; if (f.x < e) f.dir = 1; f.x = clamp(f.x, 8, W - 8);
+      const top = s + f.tall / 2 + 14, low = Math.max(top, H - $('bar').offsetHeight - 14 - f.tall / 2), goal = top + (low - top) * f.home + Math.sin(f.t * .9) * f.g.bob; f.y += f.vy * dt + (goal - f.y) * 1.3 * dt;
+    }
+    drawFish(f, true); drawFish(f);
+  }
+  T.strokeStyle = '#fff'; T.fillStyle = 'rgba(255,255,255,.16)'; T.lineWidth = 1.5;
+  for (let i = bubbles.length; i--;) { const b = bubbles[i]; b.y -= (30 + b.r * 9) * dt; b.x += Math.sin(t / 200 + b.r) * .4; if (b.y < surf(b.x) + b.r) { bubbles.splice(i, 1); continue; } T.beginPath(); T.arc(b.x, b.y, b.r, 0, 7); T.fill(); T.stroke(); }
+}
+if (LIVE) { $('soon').append(' '); const a = document.createElement('a'); a.href = PLAY; a.textContent = 'Get it on Google Play'; $('soon').append(a); }
+fit(); visit(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
